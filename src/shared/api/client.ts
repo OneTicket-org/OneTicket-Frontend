@@ -1,43 +1,7 @@
-import rawOperations from './operations.json'
-
-export type Schema = {
-  type?: string
-  description?: string
-  properties?: Record<string, Schema>
-  required?: string[]
-  items?: Schema
-  enum?: (string | number)[]
-  format?: string
-  minimum?: number
-  maximum?: number
-  minLength?: number
-  maxLength?: number
-  minItems?: number
-  pattern?: string
-  nullable?: boolean
-}
-export type Parameter = { name: string; in: 'path' | 'query' | 'header'; required: boolean; schema: Schema; description: string }
-export type Operation = {
-  id: string; service: string; method: string; path: string; summary: string
-  description: string; params: Parameter[]; contentType: string | null
-  schema: Schema | null; internal: boolean
-}
-export const operations = rawOperations as Operation[]
-export const demoMode = import.meta.env.VITE_DEMO_MODE !== 'false'
-export const apiBase = (import.meta.env.VITE_API_BASE_URL || '/api/v1').replace(/\/$/, '')
-
-export type EventItem = {
-  id: number; title: string; genre: string; startsAt: string; salesOpenAt: string
-  venue: { id: number; name: string; city: string; country: string; timeZone: string }
-}
-export type Seat = { id: number; eventId: number; label: string; sector: string; state: string; price: Money; etag?: string }
-export type Money = { amount: string; currency: string }
-export type Page<T> = { items: T[]; nextCursor: string | null; limit: number }
-export type Hold = { id?: number; holdId?: number; eventId: number; seatId?: number; seat?: { id: number; label: string }; expiresAt: string; status?: string }
-export type Order = { id: number; eventId: number; status: string; total: Money; paymentId: string; createdAt: string; holdIds?: number[]; lines?: { holdId: number; seat: { id: number; label: string }; price: Money }[] }
-export type Ticket = { id: string; orderId: number; eventId: number; seatId?: number; seat?: { id: number; label: string }; status: string; documentReady?: boolean; issuedAt?: string }
-export type Result<T = unknown> = { data: T; status: number; etag: string | null; location: string | null }
-export type Values = Record<string, string>
+import { operations } from './catalogue'
+import { apiBase, demoMode } from './config'
+import { getDemoTransport } from './demoTransport'
+import type { Operation, Result, Values } from './contracts'
 
 export class ApiError extends Error {
   status: number
@@ -98,8 +62,9 @@ export async function call<T = unknown>(
   if (op.internal) throw new ApiError('This operation is reserved for internal services.')
   const url = buildUrl(op, values)
   if (demoMode) {
-    const { mockCall } = await import('./mock')
-    return await mockCall(op, values, body) as Result<T>
+    const adapter = getDemoTransport()
+    if (!adapter) throw new ApiError('The demo adapter has not been configured.')
+    return await adapter(op, values, body) as Result<T>
   }
   const headers = new Headers({ Accept: 'application/json, application/problem+json' })
   if (body !== undefined) headers.set('Content-Type', op.contentType || 'application/json')
@@ -132,15 +97,4 @@ export async function call<T = unknown>(
     window.clearTimeout(timer)
     options.signal?.removeEventListener('abort', abort)
   }
-}
-export function money(value?: Money): string {
-  if (!value) return '—'
-  try { return new Intl.NumberFormat('en-GB', { style: 'currency', currency: value.currency }).format(Number(value.amount)) }
-  catch { return value.amount + ' ' + value.currency }
-}
-export function dateLabel(value: string, zone?: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return value
-  try { return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: zone }).format(date) }
-  catch { return date.toLocaleString() }
 }

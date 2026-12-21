@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { operationById, type EventItem, type Order, type Page, type Seat, type Ticket, type Hold } from './api'
-import { mockCall, resetDemo, settleDemoOrder } from './mock'
+import { operationById, type EventItem, type Order, type Page, type Seat, type Ticket, type Hold } from './shared/api'
+import { mockCall } from './demo/adapter'
+import { resetDemo, settleDemoOrder } from './demo/store'
 
 beforeEach(() => resetDemo())
 describe('demo purchase flow', () => {
