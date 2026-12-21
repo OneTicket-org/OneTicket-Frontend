@@ -31,7 +31,7 @@ The purchase flow creates an order and displays its payment status. The contract
 
 ## API coverage
 
-The operation catalogue in `src/operations.json` is based on the Milestone 2 OpenAPI drafts in `OneTicket-Main/docs/milestones/milestone2/`. The Operations workspace includes the 31 documented operations, with request forms and a JSON editor for browser-facing operations.
+The operation catalogue in `src/shared/api/operations.json` is based on the Milestone 2 OpenAPI drafts in `OneTicket-Main/docs/milestones/milestone2/`. The Operations workspace includes the 31 documented operations, with request forms and a JSON editor for browser-facing operations.
 
 Notification operations are marked internal by the contract, as is the payment provider webhook. They are displayed for reference and are never called by the browser. The demo adapter models the browser-facing business operations for development and does not reproduce every backend rule.
 
@@ -79,9 +79,12 @@ This assumes the gateway service is named `gateway` and listens on port 8080 ins
 
 ## Structure
 
-- `src/App.tsx` contains the customer flows and navigation.
-- `src/Workbench.tsx` provides operation forms and response inspection.
-- `src/api.ts` contains the typed API client and error handling.
-- `src/mock.ts` implements the local demo data and workflows.
-- `src/operations.json` contains the OpenAPI-derived operation catalogue.
+- `src/App.tsx` composes routes and navigation.
+- `src/features/` contains independent discovery, checkout, orders, tickets and operations modules.
+- `src/shared/api/` contains API contracts, the client and the OpenAPI-derived operation catalogue.
+- `src/shared/query/` owns server-state caching and write invalidation.
+- `src/shared/ui/` contains reusable interface components.
+- `src/demo/` implements the local demo adapter and its data.
 - `src/styles.css` contains responsive styles and event illustrations.
+
+See [frontend constraints](docs/constraints/frontend.md) and [pattern guidance](docs/constraints/patterns.md) for architectural decisions and open work. Repository instructions for contributors are in [AGENTS.md](AGENTS.md).

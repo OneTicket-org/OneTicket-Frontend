@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildUrl, dateLabel, money, operationById, operations } from './api'
+import { buildUrl, dateLabel, money, operationById, operations } from './shared/api'
 
 describe('API contracts', () => {
   it('includes all documented operations', () => {

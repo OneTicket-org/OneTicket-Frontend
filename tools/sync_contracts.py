@@ -71,6 +71,6 @@ if __name__ == "__main__":
     catalogue = build_catalogue(args.directory)
     if not catalogue:
         parser.error("No API contracts found")
-    output = Path(__file__).resolve().parents[1] / "src" / "operations.json"
+    output = Path(__file__).resolve().parents[1] / "src" / "shared" / "api" / "operations.json"
     output.write_text(json.dumps(catalogue, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"Wrote {len(catalogue)} operations to {output}")

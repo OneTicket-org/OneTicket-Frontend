@@ -30,14 +30,14 @@ code { overflow-wrap: anywhere; }
 .topbar { background: var(--navy); color: white; border-bottom: 1px solid #344057; }
 .top-inner { max-width: 1440px; margin: auto; min-height: 76px; padding: 0 5%; display: flex; align-items: center; gap: 48px; }
 .brand-button, nav button, .icon-button, .text-button { border: 0; background: transparent; }
-.brand-button { color: white; padding: 0; }
+.brand-button { color: white; padding: 0; text-decoration: none; }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 1.65rem; font-weight: 800; white-space: nowrap; }
 .brand-light { color: #ffad79; }
 .brand-icon { display: grid; place-items: center; background: #f28a52; color: #17243a; width: 38px; height: 38px; border-radius: 12px; transform: rotate(-8deg); }
 nav { display: flex; align-self: stretch; gap: 5px; }
-nav button { position: relative; display: flex; align-items: center; gap: 8px; color: #b7c1d0; padding: 0 15px; font-weight: 600; }
-nav button:hover, nav button.active { color: white; background: #25334b; }
-nav button.active::after { content: ''; position: absolute; bottom: 0; left: 15px; right: 15px; height: 3px; background: #f28a52; border-radius: 4px 4px 0 0; }
+nav a { position: relative; display: flex; align-items: center; gap: 8px; color: #b7c1d0; padding: 0 15px; font-weight: 600; text-decoration: none; }
+nav a:hover, nav a.active { color: white; background: #25334b; }
+nav a.active::after { content: ''; position: absolute; bottom: 0; left: 15px; right: 15px; height: 3px; background: #f28a52; border-radius: 4px 4px 0 0; }
 .mode { margin-left: auto; border: 1px solid #47556a; border-radius: 30px; padding: 7px 12px; font-size: .79rem; white-space: nowrap; color: #e0e5ed; }
 .mode i, .status i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #67c8a4; margin-right: 5px; }
 .main { max-width: 1440px; margin: auto; padding: 32px 5% 52px; min-height: 75vh; }
@@ -173,7 +173,7 @@ footer span:first-child { color: var(--ink); font-weight: 800; }
 footer svg { margin-left: auto; transform: rotate(180deg); }
 @media (max-width: 900px) {
   .top-inner { gap: 15px; padding: 0 3%; }
-  nav button { padding: 0 9px; }
+  nav a { padding: 0 9px; }
   .mode { display: none; }
   .event-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .workbench { grid-template-columns: 220px minmax(0, 1fr); }
@@ -181,7 +181,7 @@ footer svg { margin-left: auto; transform: rotate(180deg); }
 @media (max-width: 620px) {
   .top-inner { display: block; padding: 12px 4% 0; }
   nav { overflow-x: auto; margin-top: 8px; }
-  nav button { padding: 10px 8px; font-size: .82rem; white-space: nowrap; }
+  nav a { padding: 10px 8px; font-size: .82rem; white-space: nowrap; }
   .main { padding: 18px 4% 34px; }
   .hero { min-height: 225px; padding: 24px; }
   .hero-ticket, .subtle { display: none; }
