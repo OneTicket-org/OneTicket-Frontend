@@ -1,0 +1,1630 @@
+[
+  {
+    "id": "listEvents",
+    "service": "Catalogue",
+    "method": "GET",
+    "path": "/events",
+    "summary": "List events",
+    "description": "Returns one page of events matching the filters. All filters are optional and combine with AND;\nno implicit date filter is applied, so clients browsing upcoming events pass `fromDate`.\n\nFilters: `title`, `fromDate`, `toDate`, `venueId`, `city`, `country`, `genre`. Sort fields:\n`startsAt`, `title` (whitelist, [API-35]); ties are broken by ascending event `id`.\n\nEach event's `startsAt` is in the local time of its venue ([API-55]): the offset is the one in\nforce at the venue on that date (e.g. `+02:00` for Turin in summer, `+01:00` in winter), not the\ncaller's. Items of one page can therefore carry different offsets. `fromDate`, `toDate` and the\n`startsAt` sort compare instants, whatever offset is sent or returned.\n\nClients display `startsAt` as returned, in the venue's local time, and convert `salesOpenAt` to\ntheir own time zone ([API-56]).\n\nPublic: callable without a token ([ADR-0002](../../adr/0002-public-seat-map.md)).\n",
+    "params": [
+      {
+        "name": "title",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "description": "Return only events whose title contains this text, case-insensitively."
+      },
+      {
+        "name": "fromDate",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "ISO 8601 timestamp with an explicit UTC offset ([API-05]).",
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Return only events starting at or after this instant (inclusive), with explicit offset ([API-05]); compared as an instant, independently of the venues' offsets."
+      },
+      {
+        "name": "toDate",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "ISO 8601 timestamp with an explicit UTC offset ([API-05]).",
+          "type": "string",
+          "format": "date-time"
+        },
+        "description": "Return only events starting before this instant (exclusive), with explicit offset ([API-05]); compared as an instant, independently of the venues' offsets. Must not precede `fromDate`."
+      },
+      {
+        "name": "venueId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Identifier of a venue, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Return only events held at this venue."
+      },
+      {
+        "name": "city",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": "Return only events whose venue is in this city, compared case-insensitively."
+      },
+      {
+        "name": "country",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "ISO 3166-1 alpha-2 country code ([API-54]).",
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "description": "Return only events whose venue is in this country."
+      },
+      {
+        "name": "genre",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "description": "Return only events of this genre, compared case-insensitively."
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "startsAt",
+            "-startsAt",
+            "title",
+            "-title"
+          ],
+          "default": "startsAt"
+        },
+        "description": "Sort field; a leading `-` sorts descending. A cursor is bound to the sort it was issued for."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 50
+        },
+        "description": "Requested page size; the server clamps it to 200 and echoes the served value in `limit`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Opaque cursor from the `nextCursor` of the previous page; omit it for the first page. Never parse or build it."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "createEvent",
+    "service": "Catalogue",
+    "method": "POST",
+    "path": "/events",
+    "summary": "Create an event",
+    "description": "Organizer operation. Creates an event at an existing venue; the caller becomes the event's\nowner. `salesOpenAt` must precede `startsAt`.\n\n**TODO** [ARCH-03]: further event-creation rules (e.g. minimum lead time, limits per organizer)\nare still to be defined.\n",
+    "params": [
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Complete representation of an event, used to create (POST) and replace (PUT) it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "genre",
+        "startsAt",
+        "salesOpenAt",
+        "venueId"
+      ],
+      "properties": {
+        "title": {
+          "description": "Title of the event.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "genre": {
+          "description": "Genre of the event.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "startsAt": {
+          "description": "When the event starts; later than `salesOpenAt`. Any explicit offset is accepted; responses render it in the venue's local time ([API-55]).",
+          "type": "string",
+          "format": "date-time"
+        },
+        "salesOpenAt": {
+          "description": "When ticket sales open; earlier than `startsAt`.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "venueId": {
+          "description": "Existing venue where the event is held.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "getEvent",
+    "service": "Catalogue",
+    "method": "GET",
+    "path": "/events/{eventId}",
+    "summary": "Get an event",
+    "description": "Returns the event with a summary of its venue. `If-None-Match` answers `304` when the event is\nunchanged.\n\n`startsAt` is in the local time of the venue ([API-55]): the offset is the one in force at the\nvenue on that date, whatever offset the organizer sent, so clients display it as is, labelled\nwith `venue.timeZone`. `salesOpenAt` is an instant that clients convert to their own time zone\nfor display ([API-56]).\n\nPublic: callable without a token ([ADR-0002](../../adr/0002-public-seat-map.md)).\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue and used by every other service to refer to the event.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "replaceEvent",
+    "service": "Catalogue",
+    "method": "PUT",
+    "path": "/events/{eventId}",
+    "summary": "Replace an event",
+    "description": "Organizer operation, owner only. Replaces the whole event representation ([API-15]): every\nfield is required. Allowed only before the event's sales open (milestone 1 user story);\nafterwards the request fails with `409 SALES_OPEN`. `salesOpenAt` must precede `startsAt`.\n\n`If-Match` (optional) carries the event's `ETag`: a stale one answers `412`.\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue and used by every other service to refer to the event.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event."
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the resource as last read; the write fails with 412 if the resource changed since ([API-33])."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Complete representation of an event, used to create (POST) and replace (PUT) it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "genre",
+        "startsAt",
+        "salesOpenAt",
+        "venueId"
+      ],
+      "properties": {
+        "title": {
+          "description": "Title of the event.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "genre": {
+          "description": "Genre of the event.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "startsAt": {
+          "description": "When the event starts; later than `salesOpenAt`. Any explicit offset is accepted; responses render it in the venue's local time ([API-55]).",
+          "type": "string",
+          "format": "date-time"
+        },
+        "salesOpenAt": {
+          "description": "When ticket sales open; earlier than `startsAt`.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "venueId": {
+          "description": "Existing venue where the event is held.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "updateEvent",
+    "service": "Catalogue",
+    "method": "PATCH",
+    "path": "/events/{eventId}",
+    "summary": "Update part of an event",
+    "description": "Organizer operation, owner only. Applies a JSON Merge Patch (RFC 7396, [API-15]): present fields\nreplace the current value, absent fields are kept. Every event field is mandatory, so `null` is\nrejected with `422`. Allowed only before the event's sales open (milestone 1 user story);\nafterwards the request fails with `409 SALES_OPEN`. After patching, `salesOpenAt` must still\nprecede `startsAt`.\n\n`If-Match` (optional) carries the event's `ETag`: a stale one answers `412`.\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue and used by every other service to refer to the event.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event."
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the resource as last read; the write fails with 412 if the resource changed since ([API-33])."
+      }
+    ],
+    "contentType": "application/merge-patch+json",
+    "schema": {
+      "description": "JSON Merge Patch of an event ([API-15]); absent fields are kept, `null` is rejected because every field is mandatory.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "title": {
+          "description": "New title of the event.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "genre": {
+          "description": "New genre of the event.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        },
+        "startsAt": {
+          "description": "New start time; must stay later than `salesOpenAt`. Any explicit offset is accepted; responses render it in the venue's local time ([API-55]).",
+          "type": "string",
+          "format": "date-time"
+        },
+        "salesOpenAt": {
+          "description": "New sales opening time; must stay earlier than `startsAt`.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "venueId": {
+          "description": "Existing venue where the event is held.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "deleteEvent",
+    "service": "Catalogue",
+    "method": "DELETE",
+    "path": "/events/{eventId}",
+    "summary": "Delete an event",
+    "description": "Organizer operation, owner only. Deletes an event whose sales have not opened yet; afterwards\nthe request fails with `409 SALES_OPEN`, since seats may already be held or sold ([BIZ-01],\n[BIZ-02]). Deleting an already deleted event answers `404`: the outcome (no such event) is the\nsame on every repetition ([API-13]).\n\n`If-Match` (optional) carries the event's `ETag`: a stale one answers `412`.\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue and used by every other service to refer to the event.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event."
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the resource as last read; the write fails with 412 if the resource changed since ([API-33])."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "listVenues",
+    "service": "Catalogue",
+    "method": "GET",
+    "path": "/venues",
+    "summary": "List venues",
+    "description": "Returns one page of venues matching the filters. All filters are optional and combine with AND.\nFilters: `city`, `country`. Sort fields: `name` (whitelist, [API-35]); ties are broken by\nascending venue `id`.\n\nPublic: callable without a token ([ADR-0002](../../adr/0002-public-seat-map.md)).\n",
+    "params": [
+      {
+        "name": "city",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "description": "Return only venues in this city, compared case-insensitively."
+      },
+      {
+        "name": "country",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "ISO 3166-1 alpha-2 country code ([API-54]).",
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "description": "Return only venues in this country."
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "name",
+            "-name"
+          ],
+          "default": "name"
+        },
+        "description": "Sort field; a leading `-` sorts descending. A cursor is bound to the sort it was issued for."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 50
+        },
+        "description": "Requested page size; the server clamps it to 200 and echoes the served value in `limit`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Opaque cursor from the `nextCursor` of the previous page; omit it for the first page. Never parse or build it."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "createVenue",
+    "service": "Catalogue",
+    "method": "POST",
+    "path": "/venues",
+    "summary": "Create a venue",
+    "description": "Organizer operation. Creates a venue that events can then reference by `venueId`.\n\n**TODO** [ARCH-03]: which role manages venues, and who may update or delete them, is still to be\ndefined; this draft lets organizers create venues only.\n",
+    "params": [
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Request to create a venue.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "city",
+        "country",
+        "timeZone"
+      ],
+      "properties": {
+        "name": {
+          "description": "Name of the venue.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "city": {
+          "description": "City where the venue is.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "country": {
+          "description": "ISO 3166-1 alpha-2 country code ([API-54]).",
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "timeZone": {
+          "description": "IANA time zone identifier (e.g. `Europe/Rome`); determines the offset of the venue's event times ([API-55]).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "getVenue",
+    "service": "Catalogue",
+    "method": "GET",
+    "path": "/venues/{venueId}",
+    "summary": "Get a venue",
+    "description": "Returns the venue. `If-None-Match` answers `304` when the venue is unchanged.\n\nPublic: callable without a token ([ADR-0002](../../adr/0002-public-seat-map.md)).\n",
+    "params": [
+      {
+        "name": "venueId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a venue, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the venue."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "listEventSeats",
+    "service": "Inventory & Orders",
+    "method": "GET",
+    "path": "/events/{eventId}/seats",
+    "summary": "List the seats of an event",
+    "description": "Returns one page of the event's seats with their current state and price. Seats are ordered by\nascending seat `id`; no other sort order and no filters are offered.\n\nThe seat map is not cacheable ([API-31]): the response is `no-store`. Each item carries the\nseat's `etag`, to be sent as `If-Match` when placing a hold on that seat.\n\nPublic: callable without a token ([ADR-0002](../../adr/0002-public-seat-map.md)).\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event, as assigned by Catalogue."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 50
+        },
+        "description": "Requested page size; the server clamps it to 200 and echoes the served value in `limit`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Opaque cursor from the `nextCursor` of the previous page; omit it for the first page. Never parse or build it."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "getEventSeat",
+    "service": "Inventory & Orders",
+    "method": "GET",
+    "path": "/events/{eventId}/seats/{seatId}",
+    "summary": "Get one seat of an event",
+    "description": "Returns the seat with its current state and price. The `ETag` is the seat's row version, to be\nsent as `If-Match` when placing a hold ([API-29]). The representation must be revalidated on\nevery use (`no-cache`, [API-31]); `If-None-Match` answers `304` when the seat is unchanged.\n\nPublic: callable without a token ([ADR-0002](../../adr/0002-public-seat-map.md)).\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event, as assigned by Catalogue."
+      },
+      {
+        "name": "seatId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a seat in the inventory of an event.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the seat within the event's inventory."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "placeHold",
+    "service": "Inventory & Orders",
+    "method": "POST",
+    "path": "/events/{eventId}/holds",
+    "summary": "Hold a seat",
+    "description": "Customer operation. Moves one FREE seat of the event to HELD for the calling customer and\ncreates a hold that expires at `expiresAt` (time to live set in configuration, about ten\nminutes, [OPS-26]). Several seats are held with one hold each.\n\n- Of several concurrent requests for the same seat, at most one succeeds ([BIZ-04]); the others\n  fail fast with `409 SEAT_UNAVAILABLE` and should refresh the seat map ([API-20], [API-21]).\n- `If-Match` (optional) carries the seat's `ETag` as read from the seat map: if the seat changed\n  since, the request fails with `412 SEAT_VERSION_MISMATCH` ([API-29]).\n- A customer holds at most a configured number of active seats ([BIZ-08]); beyond it the request\n  fails with `409 HOLD_LIMIT_REACHED`.\n- Holds are only granted while the event's sales are open (`409 SALES_CLOSED`).\n",
+    "params": [
+      {
+        "name": "eventId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the event, as assigned by Catalogue."
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the seat named in the body, as returned by the seat map or `getEventSeat`."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Request to hold one seat of the event in the path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seatId"
+      ],
+      "properties": {
+        "seatId": {
+          "description": "Identifier of a seat in the inventory of an event.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "getHold",
+    "service": "Inventory & Orders",
+    "method": "GET",
+    "path": "/holds/{holdId}",
+    "summary": "Get a hold",
+    "description": "Customer operation. Returns one of the caller's holds. Another customer's hold answers `404`\n([API-18]). `If-None-Match` answers `304` when the hold is unchanged.\n",
+    "params": [
+      {
+        "name": "holdId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a hold.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the hold."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "extendHold",
+    "service": "Inventory & Orders",
+    "method": "PATCH",
+    "path": "/holds/{holdId}",
+    "summary": "Extend a hold's expiry",
+    "description": "Customer operation. Moves the expiry of an ACTIVE hold later, with a JSON Merge Patch\n(RFC 7396, [API-15]); `expiresAt` is the only patchable field. Setting the same `expiresAt`\nagain returns the same result.\n\nThe new `expiresAt` must be later than the current one; a request outside the extension policy\nanswers `422 HOLD_EXTENSION_NOT_ALLOWED`.\n\n**TODO** [BIZ-27]: the hold extension policy (maximum hold lifetime, number and length of\nextensions) is still to be defined.\n\n`If-Match` (optional) carries the hold's `ETag`: a stale one answers `412`.\n",
+    "params": [
+      {
+        "name": "holdId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a hold.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the hold."
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the hold as last read; the update fails with 412 if the hold changed since."
+      }
+    ],
+    "contentType": "application/merge-patch+json",
+    "schema": {
+      "description": "JSON Merge Patch of a hold; only the expiry can change.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "expiresAt"
+      ],
+      "properties": {
+        "expiresAt": {
+          "description": "Requested new expiry; later than the current one and within the hold extension policy ([BIZ-27], TODO).",
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "releaseHold",
+    "service": "Inventory & Orders",
+    "method": "DELETE",
+    "path": "/holds/{holdId}",
+    "summary": "Release a hold",
+    "description": "Customer operation. Releases the hold and frees its seat (HELD -> FREE, [BIZ-03]). Idempotent:\nreleasing a hold that is already RELEASED or EXPIRED answers `204` again ([API-14]).\n\nReleasing a hold that belongs to a PENDING order cancels that order and releases its other\nholds ([BIZ-13], cancellation reason `HOLD_RELEASED`). A CONFIRMED hold (seat SOLD) cannot be\nreleased: `409 HOLD_CONFIRMED`; refunds go through Payments ([BIZ-07], [BIZ-14]).\n",
+    "params": [
+      {
+        "name": "holdId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a hold.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the hold."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "createOrder",
+    "service": "Inventory & Orders",
+    "method": "POST",
+    "path": "/orders",
+    "summary": "Create an order from held seats",
+    "description": "Customer operation. Creates a PENDING order ([BIZ-11]) for one or more of the caller's ACTIVE\nholds of the same event, then requests the payment from Payments; the order carries the\nresulting `paymentId`, which the client uses to pay at the PSP. The outcome of the payment is\nobserved on the order resource (`Location`): `PAID` on success ([BIZ-12]), `CANCELLED` on every\nunsuccessful outcome ([BIZ-13]).\n\n`Idempotency-Key` guarantees that a retried purchase never creates a second order nor a second\npayment ([BIZ-17]). Each order line stores the seat price at creation time.\n\n**Call to Payments.** The payment is requested with Payments' `createPayment`\n(`POST /api/v1/payments`, [payments_api.yaml](payments_api.yaml)):\n\n- authenticated with the service's own Keycloak client-credentials token, `service` role\n  ([ARCH-31]); the customer's token is never forwarded;\n- body: `orderId`, `customerId` (the `sub` claim of the caller's token, so Payments can restrict\n  payment and refund reads to that customer) and `amount` (the order `total`);\n- `Idempotency-Key`: a UUID generated once per order and stored with it, reused on every retry\n  of the call ([API-24]), so a retry never registers a second payment; Payments also refuses a\n  second payment for the same order (`409 ORDER_ALREADY_HAS_PAYMENT`);\n- never inside the database transaction ([SVC-19]); if Payments or the PSP is unavailable the\n  request fails with `503 PAYMENTS_UNAVAILABLE`, and the client retries with the same\n  `Idempotency-Key`.\n",
+    "params": [
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Request to purchase held seats.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "holdIds"
+      ],
+      "properties": {
+        "holdIds": {
+          "description": "The caller's ACTIVE holds to purchase, all of the same event; bounded by the per-customer hold limit ([BIZ-08]).",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "description": "Identifier of a hold.",
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          }
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "listOrders",
+    "service": "Inventory & Orders",
+    "method": "GET",
+    "path": "/orders",
+    "summary": "List the caller's orders",
+    "description": "Customer operation. Returns one page of the caller's orders, newest first by default.\nFilters: `status`, `eventId`. Sort fields: `createdAt` (whitelist).\n",
+    "params": [
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "State of an order ([BIZ-11]); only PENDING->PAID, PENDING->CANCELLED and PAID->REFUNDED are legal ([BIZ-15]).",
+          "type": "string",
+          "enum": [
+            "PENDING",
+            "PAID",
+            "CANCELLED",
+            "REFUNDED"
+          ]
+        },
+        "description": "Return only orders in this status."
+      },
+      {
+        "name": "eventId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Return only orders for this event."
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "createdAt",
+            "-createdAt"
+          ],
+          "default": "-createdAt"
+        },
+        "description": "Sort field; a leading `-` sorts descending. A cursor is bound to the sort it was issued for."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 50
+        },
+        "description": "Requested page size; the server clamps it to 200 and echoes the served value in `limit`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Opaque cursor from the `nextCursor` of the previous page; omit it for the first page. Never parse or build it."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "getOrder",
+    "service": "Inventory & Orders",
+    "method": "GET",
+    "path": "/orders/{orderId}",
+    "summary": "Get an order",
+    "description": "Customer operation. Returns one of the caller's orders; this is where the outcome of the\npayment is observed. Another customer's order answers `404` ([API-18]). `If-None-Match`\nanswers `304` when the order is unchanged.\n",
+    "params": [
+      {
+        "name": "orderId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an order.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the order."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "cancelOrder",
+    "service": "Inventory & Orders",
+    "method": "POST",
+    "path": "/orders/{orderId}/cancellation",
+    "summary": "Cancel a pending order",
+    "description": "Customer operation. Cancels a PENDING order (PENDING -> CANCELLED, reason `CUSTOMER_REQUEST`,\n[BIZ-13]) and releases its holds, freeing their seats. The cancellation is inspectable on the\norder (`status`, `cancelledAt`, `cancellationReason`). Cancelling an already CANCELLED order\nreturns it unchanged. A PAID or REFUNDED order cannot be cancelled (`409 ORDER_NOT_CANCELLABLE`,\n[BIZ-15]); refunds go through Payments ([BIZ-14]).\n\n**Open point** [BIZ-28]: the outcome of a cancellation while the order's payment is still in\nprogress at the PSP is not defined yet.\n",
+    "params": [
+      {
+        "name": "orderId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an order.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the order."
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      },
+      {
+        "name": "If-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the order as last read; the cancellation fails with 412 if the order changed since."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "listEmails",
+    "service": "Notifications",
+    "method": "GET",
+    "path": "/emails",
+    "summary": "List emails",
+    "description": "Service operation ([ARCH-31]). Returns one page of emails matching the filters, newest first by\ndefault. All filters are optional and combine with AND. Filters: `orderId`, `customerId`,\n`type`, `status`. Sort fields: `createdAt` (whitelist, [API-35]); ties are broken by ascending\nemail `id`.\n",
+    "params": [
+      {
+        "name": "orderId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Identifier of an order, assigned by Inventory & Orders.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Return only the emails about this order."
+      },
+      {
+        "name": "customerId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Keycloak subject (`sub` claim) of the customer; the recipient address is resolved from it at send time.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Return only the emails sent to this customer."
+      },
+      {
+        "name": "type",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Kind of email. ORDER_CONFIRMATION confirms a PAID order; TICKETS delivers the order's tickets as\nPDF attachments; REFUND_CONFIRMATION confirms that a REFUNDED order's money was returned.\n",
+          "type": "string",
+          "enum": [
+            "ORDER_CONFIRMATION",
+            "TICKETS",
+            "REFUND_CONFIRMATION"
+          ]
+        },
+        "description": "Return only emails of this type."
+      },
+      {
+        "name": "status",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Delivery state of an email. QUEUED waits to be sent or to be retried; SENT was accepted by the\nmail server (delivery to the inbox is not tracked); FAILED gave up after the configured number\nof attempts or on a permanent error. Only QUEUED -> SENT and QUEUED -> FAILED are legal; a\nresend creates a new email.\n",
+          "type": "string",
+          "enum": [
+            "QUEUED",
+            "SENT",
+            "FAILED"
+          ]
+        },
+        "description": "Return only emails in this status."
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "createdAt",
+            "-createdAt"
+          ],
+          "default": "-createdAt"
+        },
+        "description": "Sort field; a leading `-` sorts descending. A cursor is bound to the sort it was issued for."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 50
+        },
+        "description": "Requested page size; the server clamps it to 200 and echoes the served value in `limit`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Opaque cursor from the `nextCursor` of the previous page; omit it for the first page. Never parse or build it."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": true
+  },
+  {
+    "id": "getEmail",
+    "service": "Notifications",
+    "method": "GET",
+    "path": "/emails/{emailId}",
+    "summary": "Get an email",
+    "description": "Service operation ([ARCH-31]). Returns the email with its delivery status. `If-None-Match`\nanswers `304` when the email is unchanged.\n",
+    "params": [
+      {
+        "name": "emailId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an email record, assigned by Notifications.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the email."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the caller; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": true
+  },
+  {
+    "id": "resendEmail",
+    "service": "Notifications",
+    "method": "POST",
+    "path": "/emails/{emailId}/resends",
+    "summary": "Queue an email again",
+    "description": "Service operation ([ARCH-31]). Queues a new copy of a SENT or FAILED email, e.g. when the\ncustomer did not receive it or sending gave up. The copy is a new email record with its own\n`id`, `resendOf` pointing at the original, whose own record is left unchanged. Sending is\ndeferred: the response is `202` with the QUEUED copy, whose progress is observed at `Location`\n([API-17]). The recipient address and the ticket attachments are resolved again at send time.\n\nAn email still QUEUED, or one with a QUEUED copy, cannot be resent: `409 EMAIL_ALREADY_QUEUED`.\n",
+    "params": [
+      {
+        "name": "emailId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of an email record, assigned by Notifications.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the email."
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": true
+  },
+  {
+    "id": "createPayment",
+    "service": "Payments",
+    "method": "POST",
+    "path": "/payments",
+    "summary": "Request the payment of an order",
+    "description": "Service operation, called by Inventory & Orders after creating a PENDING order ([ARCH-31]); not\nrouted by the edge. Registers the payment at the PSP and returns it PENDING; the customer then\npays at the PSP with the payment `id`.\n\n- An order has at most one payment: a second payment for the same order with a different\n  `Idempotency-Key` fails with `409 ORDER_ALREADY_HAS_PAYMENT`, so a retried purchase never\n  charges twice ([BIZ-17]). Retries of the same attempt reuse the key and get the stored\n  response.\n- If the PSP cannot be reached, nothing is created and the call fails with\n  `503 PSP_UNAVAILABLE`; the caller retries with the same key.\n- A payment not completed at the PSP within the payment timeout (set in configuration,\n  [OPS-26]) becomes TIMED_OUT.\n",
+    "params": [
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Request to pay an order.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "orderId",
+        "customerId",
+        "amount"
+      ],
+      "properties": {
+        "orderId": {
+          "description": "Identifier of an order, assigned by Inventory & Orders.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "customerId": {
+          "description": "Keycloak subject (`sub` claim) of the customer who placed the order.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "amount": {
+          "description": "Total of the order; greater than zero.",
+          "type": "object",
+          "required": [
+            "amount",
+            "currency"
+          ],
+          "properties": {
+            "amount": {
+              "description": "Decimal amount as a string with two fraction digits, fitting NUMERIC(12,2) ([BIZ-23]).",
+              "type": "string",
+              "pattern": "^-?[0-9]{1,10}\\.[0-9]{2}$"
+            },
+            "currency": {
+              "description": "ISO 4217 alphabetic currency code.",
+              "type": "string",
+              "pattern": "^[A-Z]{3}$"
+            }
+          }
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "getPayment",
+    "service": "Payments",
+    "method": "GET",
+    "path": "/payments/{paymentId}",
+    "summary": "Get a payment",
+    "description": "Customer or service operation. A customer reads only the payments of their own orders; another\ncustomer's payment answers `404` ([API-18]). `If-None-Match` answers `304` when the payment is\nunchanged.\n",
+    "params": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a payment, assigned by Payments and used by the customer to pay at the PSP.",
+          "type": "string",
+          "pattern": "^pay_[0-9A-Z]{10,26}$"
+        },
+        "description": "Identifier of the payment."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "requestRefund",
+    "service": "Payments",
+    "method": "POST",
+    "path": "/payments/{paymentId}/refunds",
+    "summary": "Request the refund of a paid order",
+    "description": "Customer operation. Requests the refund of the whole amount of one of the caller's SUCCEEDED\npayments ([BIZ-14]); single tickets cannot be refunded. The refund is executed at the PSP\nasynchronously: the response is `202` with the PENDING refund, whose progress is observed at\n`Location` ([API-17]). On success the payment becomes REFUNDED and Inventory & Orders is\nnotified, which applies `PAID -> REFUNDED` to the order and frees its seats ([BIZ-07]).\n\n- Another customer's payment answers `404` ([API-18]).\n- A payment that is not SUCCEEDED cannot be refunded: `409 PAYMENT_NOT_REFUNDABLE`.\n- A payment has at most one active or succeeded refund: a new request while one is PENDING or\n  SUCCEEDED fails with `409 REFUND_ALREADY_REQUESTED`; after a FAILED refund a new one may be\n  requested.\n\n**TODO** [BIZ-29]: the refund eligibility policy (deadline relative to the event, retained\nfees) is still to be defined.\n",
+    "params": [
+      {
+        "name": "paymentId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a payment, assigned by Payments and used by the customer to pay at the PSP.",
+          "type": "string",
+          "pattern": "^pay_[0-9A-Z]{10,26}$"
+        },
+        "description": "Identifier of the payment."
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "getRefund",
+    "service": "Payments",
+    "method": "GET",
+    "path": "/refunds/{refundId}",
+    "summary": "Get a refund",
+    "description": "Customer or service operation. A customer reads only the refunds of their own payments; another\ncustomer's refund answers `404` ([API-18]). `If-None-Match` answers `304` when the refund is\nunchanged.\n",
+    "params": [
+      {
+        "name": "refundId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a refund, assigned by Payments.",
+          "type": "string",
+          "pattern": "^rfd_[0-9A-Z]{10,26}$"
+        },
+        "description": "Identifier of the refund."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "receivePspEvent",
+    "service": "Payments",
+    "method": "POST",
+    "path": "/psp-events",
+    "summary": "Receive a PSP webhook delivery",
+    "description": "PSP operation ([ADR-0003](../../adr/0003-psp-webhook-authentication.md)). Authenticated by the\nPSP signature over the raw body, verified before parsing; no Keycloak token.\n\n- Deliveries are at least once: an event whose `id` was already processed answers `204` without\n  re-executing ([BIZ-18]).\n- Events may arrive out of order ([BIZ-16]): an event that would cause an illegal transition\n  (e.g. a failure after a success, a success after a timeout) is recorded and answers `204`\n  without changing state; the late-success case is open (**TODO** [BIZ-10], [BIZ-28]).\n- An event for an unknown payment or refund is recorded and answers `204`, so the PSP does not\n  redeliver it forever.\n- A processed outcome is published to Inventory & Orders as an asynchronous message\n  ([BIZ-12], [ARCH-16]).\n\nThe payload shape follows the PSP sandbox; the schema lists the fields Payments relies on.\n",
+    "params": [],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Webhook payload of the PSP, limited to the fields Payments relies on; its exact shape follows\nthe PSP sandbox ([ADR-0003](../../adr/0003-psp-webhook-authentication.md)). Unknown fields are\ntolerated here, unlike client requests, because the PSP owns the format.\n",
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "paymentId",
+        "refundId",
+        "occurredAt"
+      ],
+      "properties": {
+        "id": {
+          "description": "PSP event identifier, used to discard duplicate deliveries ([BIZ-18]).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "type": {
+          "description": "Kind of outcome reported by the PSP.",
+          "type": "string",
+          "enum": [
+            "payment.succeeded",
+            "payment.failed",
+            "refund.succeeded",
+            "refund.failed"
+          ]
+        },
+        "paymentId": {
+          "description": "Identifier of a payment, assigned by Payments and used by the customer to pay at the PSP.",
+          "type": "string",
+          "pattern": "^pay_[0-9A-Z]{10,26}$"
+        },
+        "refundId": {
+          "description": "Refund concerned by `refund.*` events; `null` for `payment.*` events.",
+          "oneOf": [
+            {
+              "description": "Identifier of a refund, assigned by Payments.",
+              "type": "string",
+              "pattern": "^rfd_[0-9A-Z]{10,26}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "occurredAt": {
+          "description": "When the outcome happened at the PSP.",
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "internal": true
+  },
+  {
+    "id": "listTickets",
+    "service": "Ticketing",
+    "method": "GET",
+    "path": "/tickets",
+    "summary": "List the caller's tickets",
+    "description": "Customer operation. Returns one page of the caller's tickets, newest first by default.\nFilters: `orderId`, `eventId`. Sort fields: `issuedAt` (whitelist, [API-35]); ties are broken\nby ascending ticket `id`.\n",
+    "params": [
+      {
+        "name": "orderId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Identifier of an order, assigned by Inventory & Orders.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Return only the tickets of this order."
+      },
+      {
+        "name": "eventId",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "description": "Identifier of an event, assigned by Catalogue.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Return only the tickets for this event."
+      },
+      {
+        "name": "sort",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "enum": [
+            "issuedAt",
+            "-issuedAt"
+          ],
+          "default": "-issuedAt"
+        },
+        "description": "Sort field; a leading `-` sorts descending. A cursor is bound to the sort it was issued for."
+      },
+      {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1,
+          "default": 50
+        },
+        "description": "Requested page size; the server clamps it to 200 and echoes the served value in `limit`."
+      },
+      {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "description": "Opaque cursor from the `nextCursor` of the previous page; omit it for the first page. Never parse or build it."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "getTicket",
+    "service": "Ticketing",
+    "method": "GET",
+    "path": "/tickets/{ticketId}",
+    "summary": "Get a ticket or its PDF document",
+    "description": "Customer operation. Returns one of the caller's tickets; another customer's ticket answers\n`404` ([API-18]). The representation is chosen with `Accept` ([API-41], [API-43]):\n\n- `application/json`: the ticket metadata, with an `ETag`; `If-None-Match` answers `304` when\n  the ticket is unchanged.\n- `application/pdf`: the ticket document, streamed by Ticketing from object storage\n  ([ARCH-19]), which is never exposed to clients. While the PDF is not rendered yet\n  (`documentReady` is `false`, [BIZ-21]) the request fails with `409 TICKET_DOCUMENT_NOT_READY`.\n  A REVOKED ticket's document is still served, as a record of the purchase.\n",
+    "params": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a ticket, a random UUID (version 4) that is unguessable and carried by the ticket's QR code.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Identifier of the ticket, as encoded in its QR code."
+      },
+      {
+        "name": "If-None-Match",
+        "in": "header",
+        "required": false,
+        "schema": {
+          "type": "string"
+        },
+        "description": "ETag of the JSON representation held by the client; the server answers 304 if it still matches."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  },
+  {
+    "id": "scanTicket",
+    "service": "Ticketing",
+    "method": "POST",
+    "path": "/tickets/{ticketId}/scans",
+    "summary": "Scan a ticket at the entrance",
+    "description": "Gate-staff operation. Validates the ticket read from the QR code against the event the gate\nserves, and admits it if valid. Built to answer fast: one lookup by ticket id and one\nconditional update.\n\n- First scan of a VALID ticket for this event: the ticket becomes SCANNED and the admission is\n  recorded: `201`, admit ([BIZ-26]). Of several concurrent scans of the same ticket, exactly\n  one is admitted.\n- Later scans: `409 TICKET_ALREADY_SCANNED`, always with the same body, carrying the admitting\n  scan (`firstScan`) so staff can see when and where the ticket entered ([BIZ-26]). State does\n  not change.\n- REVOKED ticket (order refunded): `409 TICKET_REVOKED`, refuse.\n- Ticket for another event: `422 TICKET_WRONG_EVENT`, refuse.\n- Unknown ticket id (e.g. a forged QR code): `404 TICKET_NOT_FOUND`, refuse.\n\n`Idempotency-Key` is required so that a scanner retrying after a lost response gets the\noriginal `201` replayed, not a misleading `409 TICKET_ALREADY_SCANNED` for a ticket it has just\nadmitted. A new physical scan uses a new key.\n\n**TODO** [ARCH-03]: which events a gate-staff member may scan is still to be defined; this draft\naccepts any `gate-staff` token.\n",
+    "params": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a ticket, a random UUID (version 4) that is unguessable and carried by the ticket's QR code.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Identifier of the ticket, as encoded in its QR code."
+      },
+      {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Client-generated UUID identifying one logical operation, reused on every retry of it ([API-24]); retained for 24 hours."
+      }
+    ],
+    "contentType": "application/json",
+    "schema": {
+      "description": "Request to validate a ticket at a gate.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "eventId"
+      ],
+      "properties": {
+        "eventId": {
+          "description": "Event the gate serves; a ticket for another event is refused.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "gate": {
+          "description": "Optional label of the entrance, recorded with the admission.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 50
+        }
+      }
+    },
+    "internal": false
+  },
+  {
+    "id": "getTicketScan",
+    "service": "Ticketing",
+    "method": "GET",
+    "path": "/tickets/{ticketId}/scans/{scanId}",
+    "summary": "Get the admitting scan of a ticket",
+    "description": "Gate-staff operation. Returns a recorded admission, the resource created by a `201` of\n`scanTicket`.\n",
+    "params": [
+      {
+        "name": "ticketId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a ticket, a random UUID (version 4) that is unguessable and carried by the ticket's QR code.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "description": "Identifier of the ticket, as encoded in its QR code."
+      },
+      {
+        "name": "scanId",
+        "in": "path",
+        "required": true,
+        "schema": {
+          "description": "Identifier of a recorded admission.",
+          "type": "integer",
+          "format": "int64",
+          "minimum": 1
+        },
+        "description": "Identifier of the scan."
+      }
+    ],
+    "contentType": null,
+    "schema": null,
+    "internal": false
+  }
+]
